@@ -1,0 +1,28 @@
+# Triage Minion — Demo Video Narration Script
+# Cortensor Hackathon #5. English, one voice. One segment per slide.
+# Numbers/abbreviations spelled out as they should sound.
+# Total: ~395 words, target duration 2-3 minutes.
+
+--- SEGMENT 1 (slide 1: title) ---
+Meet Triage Minion — an issue triage agent built with the OpenMinion Python SDK, for Cortensor Hackathon Five: Beyond Agents, Building the Intelligence Layer.
+
+--- SEGMENT 2 (slide 2: problem) ---
+Every software team has the same problem: a queue of raw, unlabelled issues. Some crash the app, some are just typos, and nobody knows what to fix first. Triage Minion turns that messy queue into a clear, ranked list.
+
+--- SEGMENT 3 (slide 3: how it works) ---
+The agent runs four turns in one shared session. First, it loads the issues. Then it triages each one against a public, deterministic rubric: severity from keywords, priority from P-zero to P-three, and an area like security, performance, docs, or API. Finally, it writes a structured report. Three tools do the work: load issues, triage issue, and write report. The first two are read-only; the write tool is gated by approval.
+
+--- SEGMENT 4 (slide 4: real run) ---
+This is not a mock-up. We ran it with a real hosted model: Z dot A I, glm four point seven flash, on eight sample issues. All eight were triaged. The full run took about twenty-two minutes, mostly waiting on the free tier's rate limits, so this video narrates that verified run, with the real commands and output.
+
+--- SEGMENT 5 (slide 5: tool calls) ---
+The run log tells the story. Load issues ran once. Triage issue ran eight times, once per issue. Write report ran once. Every tool call, every step duration, and every count is saved in out run log dot jason, so anyone can check the result.
+
+--- SEGMENT 6 (slide 6: results) ---
+Here is what came out. Severity: two critical, three high, one medium, two low. Priority: two P-zero, three P-one, one P-two, two P-three. Top priority: issue zero zero one — the app crashes on startup after the zero point nine update. Right behind it, a security flaw: an auth token accepted after expiry.
+
+--- SEGMENT 7 (slide 7: reproduce) ---
+You can reproduce it in four steps. Create a virtual environment and activate it. Install the requirements: openminion version zero point one point two five. Set your provider and model. Then run python main dot py. The same input gives the same triage every time, because the rubric is deterministic.
+
+--- SEGMENT 8 (slide 8: closing + honesty) ---
+What we learned is in the repo, including real SDK bugs we found — like the echo provider silently never calling tools. One honest note: in the verified run, the model finished the write turn without calling write report, so the program wrote the report directly through a documented deterministic fallback, and the typed summary used the same fallback. The triage itself — the smart work — was done by the real model. Triage Minion: real work, measurable, repeatable.

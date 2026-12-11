@@ -1,0 +1,1 @@
+This is not a mock-up. We ran it with a real hosted model: Z dot A I, glm four point seven flash, on eight sample issues. All eight were triaged. The full run took about twenty-two minutes, mostly waiting on the free tier's rate limits, so this video narrates that verified run, with the real commands and output.

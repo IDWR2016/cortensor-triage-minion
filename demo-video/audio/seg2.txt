@@ -1,0 +1,1 @@
+Every software team has the same problem: a queue of raw, unlabelled issues. Some crash the app, some are just typos, and nobody knows what to fix first. Triage Minion turns that messy queue into a clear, ranked list.

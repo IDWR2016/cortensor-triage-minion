@@ -1,0 +1,1 @@
+{"body":"The app crashes immediately on startup since the 0.9 update. No error dialog, just a crash. This is unrecoverable for affected users.","id":"issue-001","labels":["bug","core"],"title":"App crashes on startup after the 0.9 update"}

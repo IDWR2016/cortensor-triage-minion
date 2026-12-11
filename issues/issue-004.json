@@ -1,0 +1,1 @@
+{"body":"The dashboard query is slow and times out after 30 seconds on large workspaces. Performance regression since last month; memory usage also climbs.","id":"issue-004","labels":["bug","performance"],"title":"Dashboard query is very slow and times out"}

@@ -1,0 +1,81 @@
+{
+  "generated_utc": "2026-12-11T08:38:22Z",
+  "decisions": [
+    {
+      "severity": "critical",
+      "priority": "P0",
+      "area": "core",
+      "reason": "matched keyword 'crash' -> severity critical; area 'core' via 'crash'.",
+      "id": "issue-001",
+      "title": "App crashes on startup after the 0.9 update"
+    },
+    {
+      "severity": "critical",
+      "priority": "P0",
+      "area": "security",
+      "reason": "matched keyword 'security' -> severity critical; area 'security' via 'security'.",
+      "id": "issue-002",
+      "title": "Security: auth token accepted after expiry"
+    },
+    {
+      "severity": "high",
+      "priority": "P1",
+      "area": "api",
+      "reason": "matched keyword 'wrong result' -> severity high; area 'api' via 'api'.",
+      "id": "issue-003",
+      "title": "API returns wrong result for filtered queries"
+    },
+    {
+      "severity": "high",
+      "priority": "P1",
+      "area": "performance",
+      "reason": "matched keyword 'regression' -> severity high; area 'performance' via 'slow'.",
+      "id": "issue-004",
+      "title": "Dashboard query is very slow and times out"
+    },
+    {
+      "severity": "medium",
+      "priority": "P2",
+      "area": "api",
+      "reason": "matched keyword 'feature' -> severity medium; area 'api' via 'request'.",
+      "id": "issue-005",
+      "title": "Feature request: export report to CSV"
+    },
+    {
+      "severity": "low",
+      "priority": "P3",
+      "area": "docs",
+      "reason": "matched keyword 'typo' -> severity low; area 'docs' via 'docs'.",
+      "id": "issue-006",
+      "title": "Typo in the README quickstart section"
+    },
+    {
+      "severity": "low",
+      "priority": "P3",
+      "area": "ui",
+      "reason": "matched keyword 'cosmetic' -> severity low; area 'ui' via 'ui'.",
+      "id": "issue-007",
+      "title": "Submit button slightly misaligned on mobile"
+    },
+    {
+      "severity": "high",
+      "priority": "P1",
+      "area": "api",
+      "reason": "matched keyword 'fails' -> severity high; area 'api' via 'endpoint'.",
+      "id": "issue-008",
+      "title": "Regression: login fails after the 0.9 update"
+    }
+  ],
+  "severity_counts": {
+    "critical": 2,
+    "high": 3,
+    "medium": 1,
+    "low": 2
+  },
+  "priority_counts": {
+    "P0": 2,
+    "P1": 3,
+    "P2": 1,
+    "P3": 2
+  }
+}

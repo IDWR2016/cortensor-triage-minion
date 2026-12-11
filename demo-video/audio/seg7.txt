@@ -1,0 +1,1 @@
+You can reproduce it in four steps. Create a virtual environment and activate it. Install the requirements: openminion version zero point one point two five. Set your provider and model. Then run python main dot py. The same input gives the same triage every time, because the rubric is deterministic.

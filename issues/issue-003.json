@@ -1,0 +1,1 @@
+{"body":"The search endpoint returns incorrect results when a filter is applied: items that do not match the filter are included. The response is wrong.","id":"issue-003","labels":["bug","api"],"title":"API returns wrong result for filtered queries"}

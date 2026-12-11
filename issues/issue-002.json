@@ -1,0 +1,1 @@
+{"body":"Expired auth tokens are still accepted by the API. This is a security vulnerability: an attacker with an old token can keep access. Possible injection via the refresh path.","id":"issue-002","labels":["bug","security"],"title":"Security: auth token accepted after expiry"}

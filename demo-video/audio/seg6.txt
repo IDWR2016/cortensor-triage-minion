@@ -1,0 +1,1 @@
+Here is what came out. Severity: two critical, three high, one medium, two low. Priority: two P-zero, three P-one, one P-two, two P-three. Top priority: issue zero zero one — the app crashes on startup after the zero point nine update. Right behind it, a security flaw: an auth token accepted after expiry.

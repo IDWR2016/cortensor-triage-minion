@@ -1,0 +1,1 @@
+{"body":"Login fails with an error after the 0.9 update. This is a regression: it worked in 0.8. Users get an exception on the login endpoint.","id":"issue-008","labels":["bug","regression"],"title":"Regression: login fails after the 0.9 update"}
