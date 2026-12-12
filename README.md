@@ -9,6 +9,86 @@ Built for **Cortensor Hackathon #5 — "Beyond Agents: Building the
 Intelligence Layer"** (DoraHacks, $1,150 in $COR).
 Target: **top 3** (Bos's standing target for all DoraHacks competitions).
 
+## Before vs After: why hybrid, in three ambiguous issues
+
+Pure regex misfires on wording; a pure LLM can invent numbers. The
+hybrid splits the job: deterministic rubric decides (auditable),
+model orchestrates + summarizes, grounding guard rejects any summary
+that contradicts the tool-written report. Reproduce the table
+yourself — stdlib only, no key:
+
+```bash
+python3 scripts/before_after.py
+```
+
+Real output of that script (run 12 Dec 2026; "before" = plain
+substring search over the same keyword lists, first keyword in text
+order wins — the typical quick script):
+
+```text
+A. Substring trap (cosmetic, looks scary)
+  issue : Author profile: terror-themed banner slightly off-center
+  before: {"severity": "high", "matched": "error", "area": "security", "area_keyword": "auth"}
+  after : {"severity": "low", "priority": "P3", "area": "ui", "reason": "matched keyword 'cosmetic' -> severity low; area 'ui' via 'ui'.", ...}
+B. Low word first, critical problem second
+  issue : Nit in the dialog, but the app crashes on startup
+  before: {"severity": "low", "matched": "nit", "area": "core", "area_keyword": "crash"}
+  after : {"severity": "critical", "priority": "P0", "area": "core", "reason": "matched keyword 'crash' -> severity critical; area 'core' via 'crash'.", ...}
+C. Feature wording hiding a security hole
+  issue : Add support for longer sessions: expired tokens still accepted
+  before: {"severity": "medium", "matched": "support", "area": "security", "area_keyword": "auth"}
+  after : {"severity": "critical", "priority": "P0", "area": "security", "reason": "matched keyword 'security' -> severity critical; area 'security' via 'security'.", ...}
+```
+
+- **A** — substring regex pages the security team for a cosmetic
+  banner ("t**error**" → error, "**auth**or" → auth). Word-boundary
+  matching does not.
+- **B** — first-match regex stops at "nit" and buries a startup
+  crash at low. Severity-ordered precedence promotes it to P0.
+- **C** — polite feature wording ("add support…") masks an expired-
+  token security hole at medium. Precedence surfaces it as P0.
+
+**And the LLM-only failure is documented, not simulated.** In the
+11 Dec real-model run, the typed `TriageSummary` failed validation
+(the model was given no schema), so a deterministic fallback built
+it — `typed_summary_ok: false` in the run log. Schema-valid is not
+enough either: a summary claiming `critical=99` against a report
+saying 2 is rejected by the grounding guard
+(`test_grounding_guard_rejects_wrong_summary`; the retry test feeds
+that error back and recovers). Since 12 Dec the prompt carries the
+explicit schema + grounding facts, and the native path is proven on
+a real model — the actual proof log, verbatim from
+`example-output/typed-summary-proof.json` (12 Dec 2026 19:17 WIB,
+no secret in it):
+
+```text
+$ ZAI_API_KEY=... python3 scripts/typed_summary_proof.py
+{
+  "proof": "typed TriageSummary native on a real model (same prompt/schema/retry/validation as main.py)",
+  "timestamp_wib": "2026-12-12T19:17:03+07:00",
+  "provider": "zai (OpenAI-compatible endpoint)",
+  "model": "glm-4.7-flash",
+  "typed_summary_ok": true,
+  "typed_attempts": 1,
+  "validation_errors": [],
+  "grounding_check": "passed",
+  "latency_seconds_total": 2.744,
+  "api_latency_seconds": 2.727,
+  "http_retries_429": 0,
+  "response_format": "json_object",
+  "token_usage": {"prompt_tokens": 607, "completion_tokens": 68, "total_tokens": 675},
+  "summary": {"triaged": 8, "critical": 2, "high": 3, "medium": 1, "low": 2,
+              "top_priority_id": "issue-001",
+              "report_markdown": "example-output/triage-report.md"},
+  "fallback_used": false
+}
+```
+
+2.7 s, 675 tokens, attempt 1, **no fallback** — the model emitted a
+summary that passed Pydantic validation *and* matched the
+tool-written report. That is the "after": the model can be wrong,
+but it cannot silently publish wrong numbers.
+
 ## What it does (one useful, repeatable workflow)
 
 1. **Load** — reads issue files from `issues/` (8 sample issues, JSON).
@@ -171,6 +251,7 @@ python main.py
 | `requirements.txt` | `openminion==0.1.25` |
 | `test_triage.py` | 17 offline unit tests (rubric, dedup, approval-deny, grounding guard, typed-summary retry) |
 | `scripts/typed_summary_proof.py` | Proves the typed summary succeeds natively on a real model (same prompt/schema/retry as `main.py`) |
+| `scripts/before_after.py` | Reproduces the Before vs After table: naive substring regex vs the hybrid rubric on 3 ambiguous issues |
 | `JUDGING.md` | Rubric → evidence map for judges |
 | `BUILDING_BLOCKS_TESTED.md` | What was tested in the SDK + findings |
 | `WHAT_WE_LEARNED.md` | Bugs / rough edges / feedback for Cortensor |

@@ -3,6 +3,32 @@
 Findings, bugs, and rough edges for the Cortensor team, plus what we
 would change. Tested 11 Dec 2026.
 
+## Before vs After (the lesson behind the architecture)
+
+Three ambiguous issues, run for real with
+`python3 scripts/before_after.py` (full output in README):
+
+- **Pure substring regex fails on wording.** "Author profile:
+  terror-themed banner" triages as high/security ("t**error**",
+  "**auth**or") though it is cosmetic; "Nit in the dialog, but the
+  app crashes" stops at "nit" = low and buries a P0 crash; "Add
+  support for longer sessions: expired tokens still accepted" reads
+  as a medium feature request and masks a security hole. Word
+  boundaries + severity-ordered precedence fix all three, with a
+  reason string a human can audit.
+- **Pure LLM fails on numbers.** Documented, not simulated: in the
+  11 Dec real-model run the typed summary failed validation (no
+  schema in the prompt) and a deterministic fallback had to build
+  it. Even a schema-valid summary can hallucinate counts — our
+  grounding guard rejects `critical=99` against a report saying 2,
+  and the validation-feedback retry recovers.
+- **Hybrid is the fix we would reuse.** Deterministic rubric owns
+  decisions, model owns orchestration + typed summary, grounding
+  guard owns truth-checking, human approval owns side effects.
+  Proven natively 12 Dec: `typed_summary_ok: true`, attempt 1,
+  2.7 s, 675 tokens, no fallback
+  (`example-output/typed-summary-proof.json`).
+
 ## What worked well
 
 1. **The public API is small and clear.** `Agent` + `@tool` + `run()` is
