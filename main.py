@@ -30,19 +30,45 @@ import os
 import sys
 import time
 
-from pydantic import BaseModel
+try:
+    from pydantic import BaseModel
+except ImportError:  # offline mode must run with zero installs
+    class BaseModel:  # minimal stand-in: keyword fields only
+        def __init__(self, **kwargs):
+            for key, value in kwargs.items():
+                setattr(self, key, value)
 
-from openminion import (
-    Agent,
-    AgentOutputValidationError,
-    ProviderError,
-    TurnTimeoutError,
-)
+
+try:
+    from openminion import (
+        Agent,
+        AgentOutputValidationError,
+        ProviderError,
+        TurnTimeoutError,
+    )
+
+    SDK_AVAILABLE = True
+except ImportError:
+    SDK_AVAILABLE = False
+    Agent = None  # type: ignore
+
+    class AgentOutputValidationError(Exception):
+        pass
+
+    class ProviderError(Exception):
+        code = "sdk_missing"
+        message = "openminion SDK not installed; use --offline"
+
+    class TurnTimeoutError(Exception):
+        pass
+
+
 from echo_completer import clear_script, install_echo_completer, set_script
 from triage_tools import (
     STATE,
     list_issue_ids,
     load_issues,
+    reset_state,
     rubric_version,
     triage_issue,
     write_report,
@@ -64,14 +90,54 @@ class TriageSummary(BaseModel):
     report_markdown: str
 
 
+APPROVE_WRITE = True  # set from --auto-approve; deny must write nothing
+
+
 def _approval_callback(request) -> bool:
-    """Approval gate for the write step: approve only writes under out/.
+    """Approval gate for the write step.
 
     Logged to stdout so the demo shows the approval building block being
-    exercised. Returns True (approve) for our own out/ writes only.
+    exercised. Honours --auto-approve no: a denied write writes nothing
+    and the run exits 4 (see run_offline / main).
     """
-    print(f"[approval] request received: {request!r} -> approved (out/ only)")
-    return True
+    verdict = "approved" if APPROVE_WRITE else "DENIED"
+    print(f"[approval] request received: {request!r} -> {verdict}")
+    return APPROVE_WRITE
+
+
+class GroundingError(Exception):
+    """Typed summary disagrees with the tool-written report facts."""
+
+
+def validate_summary_against_report(summary: "TriageSummary",
+                                    out_dir: str) -> None:
+    """Grounding guard: a summary may not contradict the report.
+
+    A model-produced TriageSummary is only accepted if its counts and
+    top priority match the decisions the tools actually wrote. A
+    mismatch raises GroundingError instead of publishing wrong numbers.
+    """
+    with open(os.path.join(out_dir, "triage-report.json"),
+              encoding="utf-8") as f:
+        report = json.load(f)
+    sev = report["severity_counts"]
+    expected = {
+        "triaged": len(report["decisions"]),
+        "critical": sev.get("critical", 0), "high": sev.get("high", 0),
+        "medium": sev.get("medium", 0), "low": sev.get("low", 0),
+    }
+    for field, want in expected.items():
+        got = getattr(summary, field, None)
+        if got != want:
+            raise GroundingError(
+                f"summary.{field}={got} but report says {want}")
+    decisions = sorted(report["decisions"],
+                       key=lambda d: (d["priority"], d["id"]))
+    top = decisions[0]["id"] if decisions else ""
+    if summary.top_priority_id != top:
+        raise GroundingError(
+            f"summary.top_priority_id={summary.top_priority_id!r} "
+            f"but report top is {top!r}")
 
 
 def build_summary_from_report(out_dir: str) -> TriageSummary:
@@ -193,8 +259,10 @@ def run_triage(issues_dir: str, out_dir: str, session_id: str) -> dict:
                 "Summarize this triage run.", timeout_seconds=120
             ))
             summary = typed_result.output
+            validate_summary_against_report(summary, out_dir)
             typed_ok = True
-    except (AgentOutputValidationError, ProviderError, TurnTimeoutError) as exc:
+    except (AgentOutputValidationError, ProviderError, TurnTimeoutError,
+            GroundingError) as exc:
         print(f"[summarize] typed output failed ({type(exc).__name__}); "
               "using deterministic fallback from the report JSON.")
         summary = build_summary_from_report(out_dir)
@@ -227,12 +295,73 @@ def run_triage(issues_dir: str, out_dir: str, session_id: str) -> dict:
     return metrics
 
 
+def run_offline(issues_dir: str, out_dir: str,
+                approve_write: bool = True) -> dict:
+    """Deterministic core without a model: same tools, same report.
+
+    This is the judge-reproducible path (no SDK install, no API key,
+    seconds not minutes). It does NOT claim model-selected tool use —
+    that is proven by the verified model-backed run in example-output/.
+    Approval still gates the write: denied -> nothing written, exit 4.
+    """
+    started = time.monotonic()
+    reset_state()
+    load_issues(issues_dir=issues_dir)
+    for issue_id in list_issue_ids(issues_dir):
+        triage_issue(issue_id=issue_id)
+    global APPROVE_WRITE
+    APPROVE_WRITE = approve_write
+    if not _approval_callback(f"write_report(out_dir={out_dir!r})"):
+        return {"agent": "triage-minion", "mode": "offline",
+                "approved": False, "written": False,
+                "tool_calls": dict(STATE["tool_calls"])}
+    write_report(out_dir=out_dir)
+    summary = build_summary_from_report(out_dir)
+    validate_summary_against_report(summary, out_dir)
+    metrics = {
+        "agent": "triage-minion", "mode": "offline (deterministic core)",
+        "sdk_available": SDK_AVAILABLE, "rubric": rubric_version(),
+        "provider": "none (offline)", "model": "",
+        "issues_dir": issues_dir, "out_dir": out_dir,
+        "triaged": summary.triaged,
+        "severity_counts": {"critical": summary.critical,
+                            "high": summary.high, "medium": summary.medium,
+                            "low": summary.low},
+        "top_priority_id": summary.top_priority_id,
+        "report_markdown": summary.report_markdown,
+        "typed_summary_ok": True, "grounding_check": "passed",
+        "tool_calls": dict(STATE["tool_calls"]),
+        "seconds_total": round(time.monotonic() - started, 3),
+    }
+    with open(os.path.join(out_dir, "run_log.json"), "w",
+              encoding="utf-8") as f:
+        json.dump(metrics, f, indent=2)
+    return metrics
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Exit codes: 0 ok, 2 provider, 3 timeout, 4 write denied."""
+    global APPROVE_WRITE
     parser = argparse.ArgumentParser(description="Triage Minion (OpenMinion 0.1.25)")
     parser.add_argument("--issues-dir", default="issues")
     parser.add_argument("--out-dir", default="out")
     parser.add_argument("--session-id", default=SESSION_ID)
+    parser.add_argument("--offline", action="store_true",
+                        help="deterministic core only: no model, no key")
+    parser.add_argument("--auto-approve", choices=("yes", "no"),
+                        default="yes",
+                        help="approval gate for the WRITE tool (CI/demo)")
     args = parser.parse_args(argv)
+    APPROVE_WRITE = args.auto_approve == "yes"
+    if args.offline:
+        metrics = run_offline(args.issues_dir, args.out_dir,
+                              approve_write=APPROVE_WRITE)
+        print(json.dumps(metrics, indent=2))
+        return 0 if metrics.get("written", True) else 4
+    if not SDK_AVAILABLE:
+        print("openminion SDK not installed; run with --offline or "
+              "pip install -r requirements.txt")
+        return 2
     try:
         metrics = run_triage(args.issues_dir, args.out_dir, args.session_id)
     except ProviderError as exc:

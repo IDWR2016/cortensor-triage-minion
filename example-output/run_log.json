@@ -1,28 +1,27 @@
 {
-  "mode": "direct-tools (deterministic core; Agent path needs a real model, see README)",
-  "provider": "direct (no LLM)",
-  "session_id": "example-output",
-  "issues": 8,
-  "tool_calls": {
-    "load_issues": 1,
-    "triage_issue": 8,
-    "write_report": 1
-  },
+  "agent": "triage-minion",
+  "mode": "offline (deterministic core)",
+  "sdk_available": false,
+  "rubric": "triage-rubric-v1",
+  "provider": "none (offline)",
+  "model": "",
+  "issues_dir": "issues",
+  "out_dir": "example-output",
+  "triaged": 8,
   "severity_counts": {
     "critical": 2,
     "high": 3,
     "medium": 1,
     "low": 2
   },
-  "priority_counts": {
-    "P0": 2,
-    "P1": 3,
-    "P2": 1,
-    "P3": 2
+  "top_priority_id": "issue-001",
+  "report_markdown": "example-output/triage-report.md",
+  "typed_summary_ok": true,
+  "grounding_check": "passed",
+  "tool_calls": {
+    "load_issues": 1,
+    "triage_issue": 8,
+    "write_report": 1
   },
-  "seconds": 0.002,
-  "reports": [
-    "out/triage-report.md",
-    "out/triage-report.json"
-  ]
+  "seconds_total": 0.007
 }

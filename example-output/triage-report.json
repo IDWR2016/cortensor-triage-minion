@@ -1,11 +1,14 @@
 {
-  "generated_utc": "2026-12-11T08:38:22Z",
+  "generated_utc": "2026-12-12T11:51:39Z",
+  "rubric": "triage-rubric-v1",
   "decisions": [
     {
       "severity": "critical",
       "priority": "P0",
       "area": "core",
       "reason": "matched keyword 'crash' -> severity critical; area 'core' via 'crash'.",
+      "matched_keyword": "crash",
+      "suggested_action": "fix or mitigate today",
       "id": "issue-001",
       "title": "App crashes on startup after the 0.9 update"
     },
@@ -14,6 +17,8 @@
       "priority": "P0",
       "area": "security",
       "reason": "matched keyword 'security' -> severity critical; area 'security' via 'security'.",
+      "matched_keyword": "security",
+      "suggested_action": "fix or mitigate today",
       "id": "issue-002",
       "title": "Security: auth token accepted after expiry"
     },
@@ -22,6 +27,8 @@
       "priority": "P1",
       "area": "api",
       "reason": "matched keyword 'wrong result' -> severity high; area 'api' via 'api'.",
+      "matched_keyword": "wrong result",
+      "suggested_action": "schedule this sprint",
       "id": "issue-003",
       "title": "API returns wrong result for filtered queries"
     },
@@ -30,14 +37,28 @@
       "priority": "P1",
       "area": "performance",
       "reason": "matched keyword 'regression' -> severity high; area 'performance' via 'slow'.",
+      "matched_keyword": "regression",
+      "suggested_action": "schedule this sprint",
       "id": "issue-004",
       "title": "Dashboard query is very slow and times out"
     },
     {
+      "severity": "high",
+      "priority": "P1",
+      "area": "api",
+      "reason": "matched keyword 'fails' -> severity high; area 'api' via 'endpoint'.",
+      "matched_keyword": "fails",
+      "suggested_action": "schedule this sprint",
+      "id": "issue-008",
+      "title": "Regression: login fails after the 0.9 update"
+    },
+    {
       "severity": "medium",
       "priority": "P2",
-      "area": "api",
-      "reason": "matched keyword 'feature' -> severity medium; area 'api' via 'request'.",
+      "area": "general",
+      "reason": "matched keyword 'feature' -> severity medium; no area keyword matched -> area 'general'.",
+      "matched_keyword": "feature",
+      "suggested_action": "backlog, next planning",
       "id": "issue-005",
       "title": "Feature request: export report to CSV"
     },
@@ -46,6 +67,8 @@
       "priority": "P3",
       "area": "docs",
       "reason": "matched keyword 'typo' -> severity low; area 'docs' via 'docs'.",
+      "matched_keyword": "typo",
+      "suggested_action": "batch with docs/cosmetic fixes",
       "id": "issue-006",
       "title": "Typo in the README quickstart section"
     },
@@ -54,16 +77,10 @@
       "priority": "P3",
       "area": "ui",
       "reason": "matched keyword 'cosmetic' -> severity low; area 'ui' via 'ui'.",
+      "matched_keyword": "cosmetic",
+      "suggested_action": "batch with docs/cosmetic fixes",
       "id": "issue-007",
       "title": "Submit button slightly misaligned on mobile"
-    },
-    {
-      "severity": "high",
-      "priority": "P1",
-      "area": "api",
-      "reason": "matched keyword 'fails' -> severity high; area 'api' via 'endpoint'.",
-      "id": "issue-008",
-      "title": "Regression: login fails after the 0.9 update"
     }
   ],
   "severity_counts": {
@@ -77,5 +94,64 @@
     "P1": 3,
     "P2": 1,
     "P3": 2
-  }
+  },
+  "area_counts": {
+    "core": 1,
+    "security": 1,
+    "api": 2,
+    "performance": 1,
+    "general": 1,
+    "docs": 1,
+    "ui": 1
+  },
+  "action_queue": [
+    {
+      "id": "issue-001",
+      "priority": "P0",
+      "area": "core",
+      "action": "fix or mitigate today"
+    },
+    {
+      "id": "issue-002",
+      "priority": "P0",
+      "area": "security",
+      "action": "fix or mitigate today"
+    },
+    {
+      "id": "issue-003",
+      "priority": "P1",
+      "area": "api",
+      "action": "schedule this sprint"
+    },
+    {
+      "id": "issue-004",
+      "priority": "P1",
+      "area": "performance",
+      "action": "schedule this sprint"
+    },
+    {
+      "id": "issue-008",
+      "priority": "P1",
+      "area": "api",
+      "action": "schedule this sprint"
+    },
+    {
+      "id": "issue-005",
+      "priority": "P2",
+      "area": "general",
+      "action": "backlog, next planning"
+    },
+    {
+      "id": "issue-006",
+      "priority": "P3",
+      "area": "docs",
+      "action": "batch with docs/cosmetic fixes"
+    },
+    {
+      "id": "issue-007",
+      "priority": "P3",
+      "area": "ui",
+      "action": "batch with docs/cosmetic fixes"
+    }
+  ]
 }

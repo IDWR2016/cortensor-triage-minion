@@ -41,14 +41,34 @@ verifiable**.
 
 ## Quickstart
 
+**Zero-install reproduction (judges: start here).** No SDK, no API key,
+no network — the deterministic core runs the same three tools and writes
+the same report in under a second:
+
+```bash
+python3 main.py --offline
+python3 -m unittest test_triage -v        # 12 tests, stdlib only
+python3 main.py --offline --auto-approve no   # denied write: nothing
+                                              # written, exit code 4
+```
+
+**Full Agent path** (model selects the tools; see "Run with a real
+model" below for provider setup):
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt          # openminion==0.1.25
-openminion config init --provider echo --force   # credential-free demo
 python main.py
 ```
 
-Output: `out/triage-report.md`, `out/triage-report.json`, `out/run_log.json`.
+Note: the credential-free echo provider cannot demonstrate the tool
+loop (it never emits tool calls — see `WHAT_WE_LEARNED.md` #1), which
+is exactly why `--offline` exists. Offline mode never claims
+model-selected tool use; that is proven by the verified run below.
+
+Output: `out/triage-report.md` (counts + action queue + reasons),
+`out/triage-report.json`, `out/run_log.json`.
+Judge map: [`JUDGING.md`](JUDGING.md).
 
 ## Run with a real model
 
@@ -124,6 +144,8 @@ python main.py
 | `echo_completer.py` | Deterministic echo test double (echo provider only) |
 | `issues/` | 8 sample issues (JSON) |
 | `requirements.txt` | `openminion==0.1.25` |
+| `test_triage.py` | 12 offline unit tests (rubric, dedup, approval-deny, grounding guard) |
+| `JUDGING.md` | Rubric → evidence map for judges |
 | `BUILDING_BLOCKS_TESTED.md` | What was tested in the SDK + findings |
 | `WHAT_WE_LEARNED.md` | Bugs / rough edges / feedback for Cortensor |
 
@@ -141,6 +163,14 @@ Expected on the 8 sample issues:
 
 ## Test status
 
+- **Offline core + unit tests (12 Dec 2026): PASSED** — 12/12 tests on
+  system Python with **no SDK installed** and again in the project venv
+  (SDK present). Covers word-boundary rubric matching (no
+  "terror"→"error" false positives), custom `--issues-dir` end to end,
+  re-triage dedup (agent retries cannot double-count), approval-deny
+  writing nothing (exit 4), and the grounding guard rejecting a summary
+  whose counts contradict the report. `--offline` run: 8/8 triaged,
+  tool calls 1/8/1, ~0.01 s, counts unchanged from the model run.
 - **Direct tool test (11 Dec 2026): PASSED** — load 8 issues; all 8
   triaged correctly; report written with the expected counts above.
   Two runs (A/B) byte-identical except the `generated_utc` timestamp.

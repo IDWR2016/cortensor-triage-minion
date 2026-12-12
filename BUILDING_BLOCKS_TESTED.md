@@ -124,3 +124,21 @@ what worked, and what did not. Tested 11 Dec 2026 on Python 3.12.3,
   source is available). Public API confirmed from
   `src/openminion/__init__.py` and `src/openminion/api/agent.py`
   (Agent at line 66, `run` at 384, `run_stream` at 403).
+
+## 9. Offline core, approval-deny, grounding guard (12 Dec 2026)
+
+- `--offline` runs the same three tools with no SDK/key/network
+  (the SDK import is optional in `triage_tools.py`/`main.py`);
+  12 stdlib unit tests pass with and without the SDK installed.
+  This exists because of finding #1 (echo cannot show the tool loop):
+  reproduction should not depend on a provider or a rate limit.
+- Approval gate is now a real gate: `--auto-approve no` writes
+  nothing and exits 4 (tested). Previously the callback always
+  approved — a demo of the hook, not of the decision.
+- Grounding guard: a typed `TriageSummary` that validates against
+  the schema but contradicts the tool-written report counts is
+  rejected (`GroundingError`) and the deterministic summary is used
+  instead. Schema-valid is not the same as true.
+- Re-triage is idempotent: retrying a triage step (rate-limit
+  retries in the Agent loop) replaces the decision instead of
+  appending a duplicate that would corrupt the counts.
