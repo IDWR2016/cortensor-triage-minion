@@ -5,10 +5,12 @@ session for continuity):
   1. load_issues  — load every issue JSON from issues/
   2. triage_issue — one turn per issue, rubric decision via tool
   3. write_report — write Markdown + JSON triage report to out/
-  4. summarize    — typed TriageSummary (Pydantic); falls back to a
-                    deterministic summary built from the report JSON when
-                    the provider cannot produce valid structured output
-                    (e.g. the credential-free echo provider).
+  4. summarize    — typed TriageSummary (Pydantic). The prompt carries
+                    the explicit JSON schema plus the report decisions as
+                    grounding facts; a validation/grounding failure is
+                    retried once with the error fed back to the model.
+                    Only then does it fall back to a deterministic summary
+                    built from the report JSON (e.g. the echo provider).
 
 Model provider is selected by environment, never hardcoded:
   OPENMINION_PROVIDER / OPENMINION_MODEL (e.g. provider=zai,
@@ -160,6 +162,163 @@ def build_summary_from_report(out_dir: str) -> TriageSummary:
     )
 
 
+# --- Typed summary: explicit schema + grounding facts + 1 retry -----------
+#
+# Why: in the verified 11 Dec 2026 model run the typed TriageSummary
+# failed Pydantic validation (the model was only told "Summarize this
+# triage run."), so the deterministic fallback produced the summary.
+# The fix is not to drop the fallback — it is the anti-hallucination
+# safety net — but to give the model everything it needs to succeed
+# natively: the exact JSON schema, the tool-written decisions as
+# grounding facts, and one retry with the validation error fed back.
+# scripts/typed_summary_proof.py proves this path against a real model.
+
+TYPED_SUMMARY_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["triaged", "critical", "high", "medium", "low",
+                 "top_priority_id", "report_markdown"],
+    "properties": {
+        "triaged": {"type": "integer",
+                    "description": "total issues triaged"},
+        "critical": {"type": "integer"},
+        "high": {"type": "integer"},
+        "medium": {"type": "integer"},
+        "low": {"type": "integer"},
+        "top_priority_id": {
+            "type": "string",
+            "description": "id of the highest-priority decision "
+                           "(lowest priority number, then lowest id)"},
+        "report_markdown": {"type": "string",
+                            "description": "path of the Markdown report"},
+    },
+}
+
+_SUMMARY_INT_FIELDS = ("triaged", "critical", "high", "medium", "low")
+_SUMMARY_STR_FIELDS = ("top_priority_id", "report_markdown")
+
+
+def report_facts(out_dir: str) -> dict:
+    """Grounding facts for the summary prompt: the tool-written decisions.
+
+    Deliberately the raw decisions (id/severity/priority), not the
+    pre-counted totals: the model must count, and the grounding guard
+    then verifies its arithmetic against the report. Copying a total
+    we handed it would prove nothing.
+    """
+    with open(os.path.join(out_dir, "triage-report.json"),
+              encoding="utf-8") as f:
+        report = json.load(f)
+    return {
+        "decisions": [
+            {"id": d["id"], "severity": d["severity"],
+             "priority": d["priority"]}
+            for d in report["decisions"]
+        ],
+        "report_markdown": os.path.join(out_dir, "triage-report.md"),
+    }
+
+
+def build_typed_summary_prompt(out_dir: str,
+                               previous_error: str | None = None) -> str:
+    """Prompt with explicit JSON schema + grounding facts.
+
+    On retry, ``previous_error`` carries the Pydantic/grounding error
+    from the failed attempt so the model can correct itself.
+    """
+    lines = [
+        "Summarize this issue-triage run as ONE JSON object.",
+        "Reply with ONLY the JSON object: no markdown fences, no prose.",
+        "It must validate against this JSON schema:",
+        json.dumps(TYPED_SUMMARY_SCHEMA, indent=2),
+        "Grounding facts — the decisions the triage tools actually wrote "
+        "(count the severities yourself; top_priority_id is the decision "
+        "with the lowest priority number, ties broken by lowest id; "
+        "report_markdown must be copied exactly):",
+        json.dumps(report_facts(out_dir), indent=2),
+    ]
+    if previous_error:
+        lines += [
+            "Your previous reply FAILED validation with this error:",
+            previous_error,
+            "Fix exactly that and reply with the corrected JSON object only.",
+        ]
+    return "\n".join(lines)
+
+
+def parse_typed_summary(raw) -> TriageSummary:
+    """Parse + validate a model reply into TriageSummary.
+
+    Accepts a TriageSummary (Agent output_type path), a dict, or raw
+    text (JSON, optionally fenced). Uses real Pydantic validation when
+    pydantic is installed; otherwise the same field/type checks by
+    hand so the offline test suite can exercise this without installs.
+    Raises ValueError with a model-actionable message on failure.
+    """
+    if isinstance(raw, TriageSummary) and hasattr(raw, "triaged"):
+        data = {f: getattr(raw, f, None)
+                for f in _SUMMARY_INT_FIELDS + _SUMMARY_STR_FIELDS}
+    elif isinstance(raw, dict):
+        data = raw
+    else:
+        text = str(raw).strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            text = text[text.find("{"):]
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end < start:
+            raise ValueError("reply contains no JSON object")
+        try:
+            data = json.loads(text[start:end + 1])
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"reply is not valid JSON: {exc}") from exc
+    if hasattr(TriageSummary, "model_validate"):  # real Pydantic
+        try:
+            return TriageSummary.model_validate(data)
+        except Exception as exc:  # pydantic ValidationError
+            raise ValueError(str(exc)[:600]) from exc
+    problems = []
+    for field in _SUMMARY_INT_FIELDS:
+        value = data.get(field)
+        if not isinstance(value, int) or isinstance(value, bool):
+            problems.append(f"{field}: expected integer, got {value!r}")
+    for field in _SUMMARY_STR_FIELDS:
+        if not isinstance(data.get(field), str) or not data[field]:
+            problems.append(f"{field}: expected non-empty string, "
+                            f"got {data.get(field)!r}")
+    if problems:
+        raise ValueError("; ".join(problems))
+    return TriageSummary(**{f: data[f] for f in
+                            _SUMMARY_INT_FIELDS + _SUMMARY_STR_FIELDS})
+
+
+def request_typed_summary(call, out_dir: str, max_attempts: int = 2) -> dict:
+    """Ask the model for a native typed summary, retrying once on failure.
+
+    ``call(prompt, attempt)`` returns the model reply (text, dict, or
+    TriageSummary) and may raise on provider/validation errors. Each
+    reply is Pydantic-validated AND grounding-checked; a failure feeds
+    the error back into the next prompt. Returns
+    {summary, typed_summary_ok, typed_attempts, validation_errors};
+    summary is None when every attempt failed (caller falls back).
+    """
+    errors: list[str] = []
+    for attempt in range(1, max_attempts + 1):
+        prompt = build_typed_summary_prompt(
+            out_dir, previous_error=errors[-1] if errors else None)
+        try:
+            summary = parse_typed_summary(call(prompt, attempt))
+            validate_summary_against_report(summary, out_dir)
+            return {"summary": summary, "typed_summary_ok": True,
+                    "typed_attempts": attempt, "validation_errors": errors}
+        except Exception as exc:  # validation, grounding, provider
+            errors.append(f"attempt {attempt}: "
+                          f"{type(exc).__name__}: {exc}"[:600])
+            print(f"[summarize] attempt {attempt} failed: {errors[-1]}")
+    return {"summary": None, "typed_summary_ok": False,
+            "typed_attempts": max_attempts, "validation_errors": errors}
+
+
 def _make_agent(session_id: str, forced: list[str] | None = None,
                 output_type=None):
     """One Agent per step (forced_tools is a constructor argument, not a
@@ -249,22 +408,26 @@ def run_triage(issues_dir: str, out_dir: str, session_id: str) -> dict:
         print("[write] agent turn did not call write_report; "
               "writing report directly (fallback).")
         write_report(out_dir=out_dir)
-    # Step 4: typed summary; fall back to the deterministic builder
-    # when the provider cannot emit valid structured output.
+    # Step 4: typed summary with explicit schema + grounding facts in
+    # the prompt and one validation-feedback retry; fall back to the
+    # deterministic builder only when both attempts fail.
     clear_script()
-    typed_ok = False
-    try:
-        with _make_agent(session_id, output_type=TriageSummary) as typed_agent:
-            typed_result = _step("summarize", lambda: typed_agent.run(
-                "Summarize this triage run.", timeout_seconds=120
-            ))
-            summary = typed_result.output
-            validate_summary_against_report(summary, out_dir)
-            typed_ok = True
-    except (AgentOutputValidationError, ProviderError, TurnTimeoutError,
-            GroundingError) as exc:
-        print(f"[summarize] typed output failed ({type(exc).__name__}); "
-              "using deterministic fallback from the report JSON.")
+
+    def _typed_call(prompt: str, attempt: int):
+        name = "summarize" if attempt == 1 else "summarize-retry"
+        with _make_agent(session_id, output_type=TriageSummary) as agent:
+            result = _step(name, lambda: agent.run(
+                prompt, timeout_seconds=120))
+        return result.output if result.output is not None else result.text
+
+    typed = request_typed_summary(_typed_call, out_dir)
+    typed_ok = typed["typed_summary_ok"]
+    if typed_ok:
+        summary = typed["summary"]
+    else:
+        print("[summarize] typed output failed after "
+              f"{typed['typed_attempts']} attempts; using deterministic "
+              "fallback from the report JSON.")
         summary = build_summary_from_report(out_dir)
 
     elapsed = round(time.monotonic() - started, 3)
@@ -285,6 +448,8 @@ def run_triage(issues_dir: str, out_dir: str, session_id: str) -> dict:
         "top_priority_id": summary.top_priority_id,
         "report_markdown": summary.report_markdown,
         "typed_summary_ok": typed_ok,
+        "typed_attempts": typed["typed_attempts"],
+        "validation_errors": typed["validation_errors"],
         "tool_calls": dict(STATE["tool_calls"]),
         "steps": steps,
         "seconds_total": elapsed,
@@ -329,7 +494,8 @@ def run_offline(issues_dir: str, out_dir: str,
                             "low": summary.low},
         "top_priority_id": summary.top_priority_id,
         "report_markdown": summary.report_markdown,
-        "typed_summary_ok": True, "grounding_check": "passed",
+        "typed_summary_ok": True, "typed_attempts": 0,
+        "validation_errors": [], "grounding_check": "passed",
         "tool_calls": dict(STATE["tool_calls"]),
         "seconds_total": round(time.monotonic() - started, 3),
     }

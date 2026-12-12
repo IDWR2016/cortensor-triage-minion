@@ -1,0 +1,30 @@
+{
+  "proof": "typed TriageSummary native on a real model (same prompt/schema/retry/validation as main.py)",
+  "timestamp_wib": "2026-12-12T19:17:03+07:00",
+  "provider": "zai (OpenAI-compatible endpoint)",
+  "model": "glm-4.7-flash",
+  "transport": "credential surrogate helper (no key in process)",
+  "typed_summary_ok": true,
+  "typed_attempts": 1,
+  "validation_errors": [],
+  "grounding_check": "passed",
+  "latency_seconds_total": 2.744,
+  "api_latency_seconds": 2.727,
+  "http_retries_429": 0,
+  "response_format": "json_object",
+  "token_usage": {
+    "prompt_tokens": 607,
+    "completion_tokens": 68,
+    "total_tokens": 675
+  },
+  "summary": {
+    "triaged": 8,
+    "critical": 2,
+    "high": 3,
+    "medium": 1,
+    "low": 2,
+    "top_priority_id": "issue-001",
+    "report_markdown": "example-output/triage-report.md"
+  },
+  "fallback_used": false
+}

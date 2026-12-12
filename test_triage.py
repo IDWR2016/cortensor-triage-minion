@@ -121,5 +121,71 @@ class OfflineRunTests(unittest.TestCase):
                 main.validate_summary_against_report(bad, tmp)
 
 
+class TypedSummaryTests(unittest.TestCase):
+    """Schema prompt + validation-feedback retry (mocked model)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        main.run_offline("issues", self.tmp.name)
+        self.good = json.dumps({
+            "triaged": 8, "critical": 2, "high": 3, "medium": 1,
+            "low": 2, "top_priority_id": "issue-001",
+            "report_markdown": os.path.join(self.tmp.name,
+                                            "triage-report.md")})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_prompt_carries_schema_and_grounding_facts(self):
+        prompt = main.build_typed_summary_prompt(self.tmp.name)
+        for field in ("triaged", "critical", "high", "medium", "low",
+                      "top_priority_id", "report_markdown"):
+            self.assertIn(field, prompt)
+        self.assertIn('"issue-001"', prompt)      # decisions as facts
+        self.assertIn("ONLY the JSON object", prompt)
+        retry = main.build_typed_summary_prompt(
+            self.tmp.name, previous_error="attempt 1: boom")
+        self.assertIn("FAILED validation", retry)
+        self.assertIn("attempt 1: boom", retry)
+
+    def test_retry_recovers_from_invalid_json(self):
+        replies = iter(["not json at all", self.good])
+        prompts = []
+
+        def call(prompt, attempt):
+            prompts.append(prompt)
+            return next(replies)
+
+        result = main.request_typed_summary(call, self.tmp.name)
+        self.assertTrue(result["typed_summary_ok"])
+        self.assertEqual(result["typed_attempts"], 2)
+        self.assertEqual(len(result["validation_errors"]), 1)
+        self.assertIn("FAILED validation", prompts[1])  # error fed back
+        self.assertEqual(result["summary"].critical, 2)
+
+    def test_retry_recovers_from_grounding_contradiction(self):
+        bad = json.loads(self.good)
+        bad["critical"] = 99  # schema-valid but false
+        replies = iter([json.dumps(bad), self.good])
+        result = main.request_typed_summary(
+            lambda prompt, attempt: next(replies), self.tmp.name)
+        self.assertTrue(result["typed_summary_ok"])
+        self.assertIn("GroundingError", result["validation_errors"][0])
+
+    def test_both_attempts_fail_reports_honestly(self):
+        result = main.request_typed_summary(
+            lambda prompt, attempt: "{}", self.tmp.name)
+        self.assertFalse(result["typed_summary_ok"])
+        self.assertIsNone(result["summary"])
+        self.assertEqual(result["typed_attempts"], 2)
+        self.assertEqual(len(result["validation_errors"]), 2)
+
+    def test_parse_accepts_fenced_json_rejects_wrong_types(self):
+        summary = main.parse_typed_summary(f"```json\n{self.good}\n```")
+        self.assertEqual(summary.top_priority_id, "issue-001")
+        with self.assertRaises(ValueError):
+            main.parse_typed_summary('{"triaged": "eight"}')
+
+
 if __name__ == "__main__":
     unittest.main()

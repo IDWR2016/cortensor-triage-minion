@@ -26,6 +26,27 @@ Every run writes `out/run_log.json` with counts, durations, tool calls,
 provider, session id, and report paths — so the result is **measurable and
 verifiable**.
 
+## Architecture: hybrid deterministic + LLM (anti-hallucination by design)
+
+This is deliberately **not** "ask the model to triage and hope", and not
+a regex wrapper either. Each layer does what it is trustworthy at:
+
+| Layer | Owns | Why |
+|---|---|---|
+| **Model** (any OpenMinion provider) | selecting which tool to call, and emitting the typed `TriageSummary` | language + orchestration; swappable inference |
+| **Deterministic rubric** (`triage-rubric-v1`, public) | every severity/priority/area decision + reason | reproducible, auditable, same input → same report |
+| **Grounding guard** | rejecting a schema-valid summary whose counts contradict the tool-written report | schema-valid ≠ true; a hallucinated count never publishes |
+| **Human approval gate** | the WRITE tool (`--auto-approve no` writes nothing, exit 4) | side effects need a decision, not a default |
+
+The typed-summary step gives the model the explicit JSON schema plus
+the tool-written decisions as grounding facts, retries **once** with
+the Pydantic/grounding error fed back, and only then falls back to a
+deterministic summary — with `typed_summary_ok`, `typed_attempts`, and
+`validation_errors` recorded in the run log either way. In production
+terms: the model can be wrong, but it cannot silently publish wrong
+numbers. That is the pattern we would reuse for release/QA/monitoring
+agents on Cortensor's swappable inference.
+
 ## Why this fits the theme
 
 - **Real work, not chat**: the agent reads real files, applies a rule,
@@ -47,7 +68,7 @@ the same report in under a second:
 
 ```bash
 python3 main.py --offline
-python3 -m unittest test_triage -v        # 12 tests, stdlib only
+python3 -m unittest test_triage -v        # 17 tests, stdlib only
 python3 main.py --offline --auto-approve no   # denied write: nothing
                                               # written, exit code 4
 ```
@@ -118,12 +139,16 @@ Judge map: [`JUDGING.md`](JUDGING.md).
    python main.py
    ```
 
-With a real model, the model selects the tools itself. One honest
-caveat: in our verified run the model did call all three tools, but
-the typed `TriageSummary` failed validation, so the summary was built
-by the deterministic fallback from the report JSON
-(`typed_summary_ok: false` in `out/run_log.json`). The report itself
-is always produced by the tools, never by the model free-form.
+With a real model, the model selects the tools itself. In the 11 Dec
+verified run the typed `TriageSummary` failed validation (the model
+was given no schema), so the deterministic fallback built it
+(`typed_summary_ok: false`). Since 12 Dec the summarize prompt carries
+the explicit JSON schema + grounding facts with one
+validation-feedback retry, and the native path is proven on
+`glm-4.7-flash`: `typed_summary_ok: true`, attempt 1, 2.7 s, 675
+tokens (`example-output/typed-summary-proof.json`, reproduce with
+`ZAI_API_KEY=... python3 scripts/typed_summary_proof.py`). The report
+itself is always produced by the tools, never by the model free-form.
 
 Local Ollama alternative (no key; install Ollama, then pull a model —
 note the 0.5B model is NOT viable for the tool loop on a CPU-only VM,
@@ -144,7 +169,8 @@ python main.py
 | `echo_completer.py` | Deterministic echo test double (echo provider only) |
 | `issues/` | 8 sample issues (JSON) |
 | `requirements.txt` | `openminion==0.1.25` |
-| `test_triage.py` | 12 offline unit tests (rubric, dedup, approval-deny, grounding guard) |
+| `test_triage.py` | 17 offline unit tests (rubric, dedup, approval-deny, grounding guard, typed-summary retry) |
+| `scripts/typed_summary_proof.py` | Proves the typed summary succeeds natively on a real model (same prompt/schema/retry as `main.py`) |
 | `JUDGING.md` | Rubric → evidence map for judges |
 | `BUILDING_BLOCKS_TESTED.md` | What was tested in the SDK + findings |
 | `WHAT_WE_LEARNED.md` | Bugs / rough edges / feedback for Cortensor |
@@ -163,7 +189,14 @@ Expected on the 8 sample issues:
 
 ## Test status
 
-- **Offline core + unit tests (12 Dec 2026): PASSED** — 12/12 tests on
+- **Typed summary native (12 Dec 2026 19:17 WIB): PASSED** —
+  `glm-4.7-flash` emitted a `TriageSummary` passing Pydantic
+  validation + grounding guard on attempt 1, no fallback (2.7 s, 675
+  tokens; `example-output/typed-summary-proof.json`). First attempt
+  that evening failed honestly: thinking tokens ate the 512-token
+  budget and content came back empty — see BUILDING_BLOCKS_TESTED §10
+  for the benchmark table (offline vs 11 Dec Agent run vs proof runs).
+- **Offline core + unit tests (12 Dec 2026): PASSED** — 17/17 tests on
   system Python with **no SDK installed** and again in the project venv
   (SDK present). Covers word-boundary rubric matching (no
   "terror"→"error" false positives), custom `--issues-dir` end to end,

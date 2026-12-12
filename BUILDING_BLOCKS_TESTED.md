@@ -142,3 +142,51 @@ what worked, and what did not. Tested 11 Dec 2026 on Python 3.12.3,
 - Re-triage is idempotent: retrying a triage step (rate-limit
   retries in the Agent loop) replaces the decision instead of
   appending a duplicate that would corrupt the counts.
+
+## 10. Typed summary native success + offline-vs-live benchmark (12 Dec 2026)
+
+The 11 Dec model run's one failure was the typed `TriageSummary`: the
+model was told only "Summarize this triage run." and its reply failed
+Pydantic validation, so the deterministic fallback produced the summary
+(`typed_summary_ok: false`). Fix, now in `main.py`
+(`build_typed_summary_prompt` / `parse_typed_summary` /
+`request_typed_summary`): the prompt carries the **explicit JSON
+schema** plus the tool-written decisions as **grounding facts** (the
+model counts severities itself; totals are not handed to it), the
+reply is Pydantic-validated **and** grounding-checked, and a failure
+is retried **once** with the validation error fed back. The
+deterministic fallback and grounding guard remain as the safety net;
+`typed_summary_ok` / `typed_attempts` / `validation_errors` are logged.
+
+Proof (`scripts/typed_summary_proof.py`, same prompt/schema/retry/
+validation code imported from `main.py`; artifact
+`example-output/typed-summary-proof.json`): **12 Dec 2026 19:17 WIB,
+Z.ai `glm-4.7-flash`, `typed_summary_ok: true` on attempt 1, grounding
+check passed, no fallback, 2.7 s API latency, 675 tokens
+(607 prompt / 68 completion), `response_format: json_object`.**
+Honest first attempt the same evening (19:12 WIB) FAILED both tries:
+at `max_tokens=512` this thinking model spent the whole budget on
+reasoning and returned empty content (1,024 completion tokens, no
+JSON) — fixed by `thinking: {type: disabled}` + `max_tokens=2048`.
+Free-tier 429s were also hit and backed off. Finding for builders:
+**budget reasoning tokens separately, or disable thinking for
+structured-output turns, or your typed output silently comes back
+empty.** The full Agent path still needs a raw `ZAI_API_KEY` for the
+SDK provider; the proof script accepts that env var (judges) or a
+local credential-surrogate helper (our run; no key in the process).
+
+Benchmark — only numbers from real runs/logs above and in
+`example-output/` (8 sample issues everywhere):
+
+| Path | Date | Latency | Tokens | Typed summary | Result |
+|---|---|---|---|---|---|
+| Offline deterministic core (`--offline`, 3 runs) | 12 Dec 2026 | 0.015–0.073 s total | 0 (no model) | deterministic, grounding passed | 8/8, tool calls 1/8/1, counts 2/3/1/2 |
+| Full Agent + Z.ai `glm-4.7-flash` (11 turns, free-tier pacing) | 11 Dec 2026 18:17 WIB | 1,319.6 s total (~22 min) | not recorded by SDK run log | **failed validation → fallback** (`typed_summary_ok: false`) | 8/8, tool calls 1/8/1, report correct |
+| Typed-summary proof, attempt 1 config (`max_tokens=512`, thinking on) | 12 Dec 2026 19:12 WIB | 36.7 s (incl. 429 backoff) | 2,271 | failed ×2 (empty content) → fallback | honest failure, kept in git history of this file |
+| Typed-summary proof, fixed config (schema + facts + JSON mode, thinking off) | 12 Dec 2026 19:17 WIB | 2.7 s | 675 | **native pass, attempt 1, grounding passed** | summary matches report exactly |
+
+Reading: the deterministic core is ~4 orders of magnitude faster than
+the paced free-tier Agent run and needs no key — that is the
+reproducibility path. The model's value is tool selection +
+orchestration on unseen queues, and with schema+facts+retry its typed
+output now validates natively instead of falling back.
